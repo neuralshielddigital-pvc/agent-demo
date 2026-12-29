@@ -2,82 +2,206 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Agent Readiness Score</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 40px auto; padding: 0 16px; }
-    .card { border: 1px solid #ddd; border-radius: 10px; padding: 20px; }
-    .score { font-size: 42px; font-weight: 700; }
-    .ok { color: #15803d; }
-    .warn { color: #b45309; }
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 16px; color: #111; }
+    .card { border: 1px solid #ddd; border-radius: 12px; padding: 24px; background: #fff; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
+    input[type="text"] { flex: 1; min-width: 260px; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px; font-size: 15px; }
+    button { padding: 10px 16px; border: 0; border-radius: 8px; background: #111; color: #fff; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #f3f4f6; color: #111; border: 1px solid #d1d5db; }
+    .score { font-size: 44px; font-weight: 800; margin: 12px 0 6px; }
+    .meta { color: #555; font-size: 14px; margin-bottom: 14px; }
+    .ok { color: #15803d; margin: 6px 0; }
+    .warn { color: #b45309; margin: 6px 0; }
+    .bad { color: #b91c1c; margin: 6px 0; }
+    textarea { width: 100%; min-height: 110px; padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-family: ui-monospace, monospace; font-size: 12px; box-sizing: border-box; }
+    details { margin-top: 18px; }
+    summary { cursor: pointer; font-weight: 600; }
   </style>
 </head>
 <body>
   <div class="card">
     <h2>Agent Readiness Check</h2>
+    <p class="meta">Check local demo or scan any external website URL for agent-readiness signals.</p>
+
+    <div class="row">
+      <input id="urlInput" type="text" placeholder="https://example.com or leave blank for local" />
+      <button id="scanBtn">Check URL</button>
+      <button id="localBtn" class="secondary">Local Demo</button>
+    </div>
+
+    <div id="targetLabel" class="meta">Target: Local (.)</div>
     <div id="score" class="score">--/100</div>
     <ul id="checks"></ul>
+
+    <details>
+      <summary>Optional: Paste a site's manifest JSON for deep audit</summary>
+      <div style="margin-top:10px;">
+        <textarea id="jsonInput" placeholder='{"version":"0.1","freshness_ttl_seconds":30,"requires_human_confirmation_for_payment":true}'></textarea>
+        <div class="row">
+          <button id="auditJsonBtn" class="secondary">Score Pasted JSON</button>
+        </div>
+      </div>
+    </details>
   </div>
 
   <script>
-    async function run() {
-      const checksEl = document.getElementById("checks");
-      const scoreEl = document.getElementById("score");
+    const scoreEl = document.getElementById("score");
+    const checksEl = document.getElementById("checks");
+    const targetLabelEl = document.getElementById("targetLabel");
+    const urlInput = document.getElementById("urlInput");
+    const jsonInput = document.getElementById("jsonInput");
+
+    function normalizeBaseUrl(raw) {
+      let val = (raw || "").trim();
+      if (!val) return ".";
+      if (!/^https?:\/\//i.test(val)) val = "https://" + val;
+      return val.replace(/\/+$/, "");
+    }
+
+    function scoreManifestAndCatalog(manifest, catalog) {
       let score = 0;
       const items = [];
 
-      try {
-        const mRes = await fetch("/agent-manifest.json");
-        if (mRes.ok) {
-          const manifest = await mRes.json();
-          score += 30;
-          items.push(["ok", "agent-manifest.json reachable"]);
+      if (manifest && typeof manifest === "object") {
+        score += 30;
+        items.push(["ok", "agent-manifest.json reachable & valid JSON"]);
 
-          if (typeof manifest.freshness_ttl_seconds === "number" && manifest.freshness_ttl_seconds <= 60) {
-            score += 20;
-            items.push(["ok", `Freshness TTL set (${manifest.freshness_ttl_seconds}s)`]);
-          } else {
-            items.push(["warn", "Missing or high freshness_ttl_seconds"]);
-          }
-
-          if (manifest.requires_human_confirmation_for_payment === true) {
-            score += 20;
-            items.push(["ok", "Human confirmation enabled for payments"]);
-          } else {
-            items.push(["warn", "Payment human confirmation not enabled"]);
-          }
+        if (typeof manifest.freshness_ttl_seconds === "number" && manifest.freshness_ttl_seconds <= 60) {
+          score += 20;
+          items.push(["ok", `Freshness TTL set (${manifest.freshness_ttl_seconds}s)`]);
         } else {
-          items.push(["warn", "agent-manifest.json not found"]);
+          items.push(["warn", "Missing or high freshness_ttl_seconds (recommended <= 60s)"]);
         }
 
-        const pRes = await fetch("/products.json");
-        if (pRes.ok) {
-          const catalog = await pRes.json();
-          const prods = Array.isArray(catalog.products) ? catalog.products : [];
-          score += 15;
-          items.push(["ok", `Catalog reachable (${prods.length} products)`]);
-
-          const hasFields = prods.length > 0 && prods.every(p =>
-            "sku" in p && "in_stock" in p && "price" in p && Array.isArray(p.shipping_regions)
-          );
-          if (hasFields) {
-            score += 15;
-            items.push(["ok", "Core SKU, stock, price & shipping fields present"]);
-          } else {
-            items.push(["warn", "Some products are missing core fields"]);
-          }
+        if (manifest.requires_human_confirmation_for_payment === true) {
+          score += 20;
+          items.push(["ok", "Human confirmation enabled for payments"]);
         } else {
-          items.push(["warn", "products.json not found"]);
+          items.push(["warn", "Payment human confirmation not enabled"]);
         }
-      } catch (e) {
-        items.push(["warn", "Error reading local files: " + e.message]);
+      } else {
+        items.push(["bad", "No valid agent-manifest.json found"]);
       }
 
+      if (catalog && Array.isArray(catalog.products)) {
+        const prods = catalog.products;
+        score += 15;
+        items.push(["ok", `Catalog reachable (${prods.length} products)`]);
+
+        const hasFields = prods.length > 0 && prods.every(p =>
+          "sku" in p && "in_stock" in p && "price" in p && Array.isArray(p.shipping_regions)
+        );
+        if (hasFields) {
+          score += 15;
+          items.push(["ok", "Core SKU, stock, price & shipping fields present"]);
+        } else {
+          items.push(["warn", "Some products are missing core fields"]);
+        }
+      } else {
+        items.push(["warn", "No structured agent catalog (products.json) detected"]);
+      }
+
+      return { score, items };
+    }
+
+    function renderResult(score, items) {
       scoreEl.textContent = `${score}/100`;
       checksEl.innerHTML = items
         .map(([cls, text]) => `<li class="${cls}">${text}</li>`)
         .join("");
     }
-    run();
+
+    async function tryFetchJson(url) {
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) return null;
+      return await res.json();
+    }
+
+    async function probeHostReachable(baseUrl) {
+      try {
+        await fetch(baseUrl, { mode: "no-cors", cache: "no-store" });
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    async function runScan(rawUrl) {
+      const base = normalizeBaseUrl(rawUrl);
+      const isLocal = base === ".";
+      targetLabelEl.textContent = `Target: ${isLocal ? "Local / Current Host" : base}`;
+      scoreEl.textContent = "...";
+      checksEl.innerHTML = "<li>Scanning...</li>";
+
+      const manifestCandidates = isLocal
+        ? ["./agent-manifest.json", "/agent-manifest.json"]
+        : [
+            `${base}/.well-known/agent-manifest.json`,
+            `${base}/agent-manifest.json`
+          ];
+
+      let manifest = null;
+      for (const candidate of manifestCandidates) {
+        try {
+          manifest = await tryFetchJson(candidate);
+          if (manifest) break;
+        } catch {
+          // CORS or network error; continue
+        }
+      }
+
+      let catalog = null;
+      const catalogCandidates = isLocal
+        ? ["./products.json", "/products.json"]
+        : [`${base}/products.json`];
+
+      for (const candidate of catalogCandidates) {
+        try {
+          catalog = await tryFetchJson(candidate);
+          if (catalog) break;
+        } catch {
+          // Ignore
+        }
+      }
+
+      if (!manifest && !catalog && !isLocal) {
+        const reachable = await probeHostReachable(base);
+        const items = [
+          reachable
+            ? ["ok", "Website host is reachable (no-cors probe)"]
+            : ["bad", "Website host could not be reached"],
+          ["warn", "No public /.well-known/agent-manifest.json detected (typical for most stores)"],
+          ["warn", "Browser CORS may block cross-origin JSON reads; paste manifest JSON below for deep audit"]
+        ];
+        renderResult(reachable ? 10 : 0, items);
+        return;
+      }
+
+      const { score, items } = scoreManifestAndCatalog(manifest, catalog);
+      renderResult(score, items);
+    }
+
+    document.getElementById("scanBtn").addEventListener("click", () => runScan(urlInput.value));
+    document.getElementById("localBtn").addEventListener("click", () => {
+      urlInput.value = "";
+      runScan("");
+    });
+
+    document.getElementById("auditJsonBtn").addEventListener("click", () => {
+      try {
+        const parsed = JSON.parse(jsonInput.value);
+        targetLabelEl.textContent = "Target: Pasted Manifest JSON";
+        const { score, items } = scoreManifestAndCatalog(parsed, null);
+        renderResult(score, items);
+      } catch (e) {
+        renderResult(0, [["bad", "Invalid JSON: " + e.message]]);
+      }
+    });
+
+    runScan("");
   </script>
 </body>
 </html>

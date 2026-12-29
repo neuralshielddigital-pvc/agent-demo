@@ -1,0 +1,9 @@
+{
+  "version": "0.1",
+  "site": "nova-demo-store.local",
+  "freshness_ttl_seconds": 30,
+  "requires_human_confirmation_for_payment": true,
+  "endpoints": {
+    "catalog_file": "/products.json"
+  }
+}

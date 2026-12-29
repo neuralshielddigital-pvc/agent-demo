@@ -1,0 +1,24 @@
+{
+  "store": "Nova Demo Store",
+  "currency": "USD",
+  "products": [
+    {
+      "sku": "NV-SHOE-01",
+      "name": "Aero Runner Pro",
+      "in_stock": true,
+      "stock_qty": 14,
+      "price": 129.0,
+      "shipping_regions": ["US", "UK", "IN"],
+      "cod_available": false
+    },
+    {
+      "sku": "NV-MUG-02",
+      "name": "Thermal Ceramic Mug",
+      "in_stock": false,
+      "stock_qty": 0,
+      "price": 24.0,
+      "shipping_regions": ["US", "IN"],
+      "cod_available": true
+    }
+  ]
+}

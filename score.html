@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Agent Readiness Score</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 40px auto; padding: 0 16px; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 20px; }
+    .score { font-size: 42px; font-weight: 700; }
+    .ok { color: #15803d; }
+    .warn { color: #b45309; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Agent Readiness Check</h2>
+    <div id="score" class="score">--/100</div>
+    <ul id="checks"></ul>
+  </div>
+
+  <script>
+    async function run() {
+      const checksEl = document.getElementById("checks");
+      const scoreEl = document.getElementById("score");
+      let score = 0;
+      const items = [];
+
+      try {
+        const mRes = await fetch("/agent-manifest.json");
+        if (mRes.ok) {
+          const manifest = await mRes.json();
+          score += 30;
+          items.push(["ok", "agent-manifest.json reachable"]);
+
+          if (typeof manifest.freshness_ttl_seconds === "number" && manifest.freshness_ttl_seconds <= 60) {
+            score += 20;
+            items.push(["ok", `Freshness TTL set (${manifest.freshness_ttl_seconds}s)`]);
+          } else {
+            items.push(["warn", "Missing or high freshness_ttl_seconds"]);
+          }
+
+          if (manifest.requires_human_confirmation_for_payment === true) {
+            score += 20;
+            items.push(["ok", "Human confirmation enabled for payments"]);
+          } else {
+            items.push(["warn", "Payment human confirmation not enabled"]);
+          }
+        } else {
+          items.push(["warn", "agent-manifest.json not found"]);
+        }
+
+        const pRes = await fetch("/products.json");
+        if (pRes.ok) {
+          const catalog = await pRes.json();
+          const prods = Array.isArray(catalog.products) ? catalog.products : [];
+          score += 15;
+          items.push(["ok", `Catalog reachable (${prods.length} products)`]);
+
+          const hasFields = prods.length > 0 && prods.every(p =>
+            "sku" in p && "in_stock" in p && "price" in p && Array.isArray(p.shipping_regions)
+          );
+          if (hasFields) {
+            score += 15;
+            items.push(["ok", "Core SKU, stock, price & shipping fields present"]);
+          } else {
+            items.push(["warn", "Some products are missing core fields"]);
+          }
+        } else {
+          items.push(["warn", "products.json not found"]);
+        }
+      } catch (e) {
+        items.push(["warn", "Error reading local files: " + e.message]);
+      }
+
+      scoreEl.textContent = `${score}/100`;
+      checksEl.innerHTML = items
+        .map(([cls, text]) => `<li class="${cls}">${text}</li>`)
+        .join("");
+    }
+    run();
+  </script>
+</body>
+</html>

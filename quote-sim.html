@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Agent Quote Simulator</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 40px auto; padding: 0 16px; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 20px; }
+    label, select, input, button { display: block; margin: 8px 0; padding: 8px; }
+    pre { background: #f5f5f5; padding: 12px; border-radius: 8px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Agent Quote Simulator</h2>
+    <label>Product SKU</label>
+    <select id="sku">
+      <option value="NV-SHOE-01">NV-SHOE-01 (Aero Runner Pro)</option>
+      <option value="NV-MUG-02">NV-MUG-02 (Thermal Ceramic Mug)</option>
+    </select>
+
+    <label>Quantity</label>
+    <input id="qty" type="number" value="2" min="1" />
+
+    <label>Shipping Region</label>
+    <select id="region">
+      <option value="US">US</option>
+      <option value="UK">UK</option>
+      <option value="IN">IN</option>
+    </select>
+
+    <button id="btn">Generate Quote</button>
+    <pre id="out">Click "Generate Quote" to test.</pre>
+  </div>
+
+  <script>
+    document.getElementById("btn").addEventListener("click", async () => {
+      const sku = document.getElementById("sku").value;
+      const qty = Number(document.getElementById("qty").value || 1);
+      const region = document.getElementById("region").value;
+      const out = document.getElementById("out");
+
+      const res = await fetch("/products.json");
+      const data = await res.json();
+      const item = data.products.find(p => p.sku === sku);
+
+      if (!item) {
+        out.textContent = JSON.stringify({ status: "error", reason: "SKU not found" }, null, 2);
+        return;
+      }
+      if (!item.in_stock || item.stock_qty < qty) {
+        out.textContent = JSON.stringify({
+          status: "rejected",
+          reason: "Insufficient stock",
+          available_qty: item.stock_qty
+        }, null, 2);
+        return;
+      }
+      if (!item.shipping_regions.includes(region)) {
+        out.textContent = JSON.stringify({
+          status: "rejected",
+          reason: `Shipping not supported for ${region}`
+        }, null, 2);
+        return;
+      }
+
+      const subtotal = Number((item.price * qty).toFixed(2));
+      out.textContent = JSON.stringify({
+        status: "quote_ready",
+        sku: item.sku,
+        currency: data.currency,
+        unit_price: item.price,
+        qty,
+        region,
+        subtotal,
+        requires_human_confirmation: true,
+        checkout_handoff_id: "chk_" + Math.random().toString(36).slice(2, 10)
+      }, null, 2);
+    });
+  </script>
+</body>
+</html>
